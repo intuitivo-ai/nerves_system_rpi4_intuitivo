@@ -1,0 +1,139 @@
+diff -ruN erlang-pkg-nerves/26.2.5.21/0001-disksup-update-df-call-to-work-with-Busybox.patch nerves_system_br/buildroot/package/erlang/26.2.5.21/0001-disksup-update-df-call-to-work-with-Busybox.patch
+--- erlang-pkg-nerves/26.2.5.21/0001-disksup-update-df-call-to-work-with-Busybox.patch	1970-01-01 01:00:00.000000000 +0100
++++ nerves_system_br/buildroot/package/erlang/26.2.5.21/0001-disksup-update-df-call-to-work-with-Busybox.patch	2026-12-01 23:58:31.955285815 +0000
+@@ -0,0 +1,77 @@
++From 59f0d61699350a6df661c838a502a566b1c02768 Mon Sep 17 00:00:00 2001
++From: Frank Hunleth <fhunleth@troodon-software.com>
++Date: Tue, 5 May 2020 21:19:01 -0400
++Subject: [PATCH] disksup: update df call to work with Busybox
++
++Busybox's df doesn't support `-x` and `-l` and this removes those
++options. Plus SquashFS filesystems are nice to view on Nerves so we
++don't want to exclude them anyway.
++---
++ lib/os_mon/src/disksup.erl | 16 ++++++++--------
++ 1 file changed, 8 insertions(+), 8 deletions(-)
++
++diff --git a/lib/os_mon/src/disksup.erl b/lib/os_mon/src/disksup.erl
++index 8df01f9eb9..06333ce83c 100644
++--- a/lib/os_mon/src/disksup.erl
+++++ b/lib/os_mon/src/disksup.erl
++@@ -1,8 +1,8 @@
++ %%
++ %% %CopyrightBegin%
++-%% 
+++%%
++ %% Copyright Ericsson AB 1996-2022. All Rights Reserved.
++-%% 
+++%%
++ %% Licensed under the Apache License, Version 2.0 (the "License");
++ %% you may not use this file except in compliance with the License.
++ %% You may obtain a copy of the License at
++@@ -14,7 +14,7 @@
++ %% WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ %% See the License for the specific language governing permissions and
++ %% limitations under the License.
++-%% 
+++%%
++ %% %CopyrightEnd%
++ %%
++ -module(disksup).
++@@ -115,7 +115,7 @@ param_default(disksup_posix_only) -> false.
++ %% gen_server callbacks
++ %%----------------------------------------------------------------------
++ 
++-init([]) ->  
+++init([]) ->
++     process_flag(trap_exit, true),
++     process_flag(priority, low),
++ 
++@@ -239,7 +239,7 @@ get_os(PosixOnly) ->
++ 
++ %%--Port handling functions---------------------------------------------
++ 
++-start_portprogram() -> 
+++start_portprogram() ->
++     open_port({spawn, "sh -s disksup 2>&1"}, [stream]).
++ 
++ my_cmd(Cmd0, Port) ->
++@@ -250,8 +250,8 @@ my_cmd(Cmd0, Port) ->
++     get_reply(Port, []).
++ 
++ get_reply(Port, O) ->
++-    receive 
++-        {Port, {data, N}} -> 
+++    receive
+++        {Port, {data, N}} ->
++             case newline(N, O) of
++                 {ok, Str} -> Str;
++                 {more, Acc} -> get_reply(Port, Acc)
++@@ -287,7 +287,7 @@ run_df(Path, {unix, irix}, Port) ->
++     my_cmd("/usr/sbin/df -lk " ++ Path, Port);
++ run_df(Path, {unix, linux}, Port) ->
++     Df = find_cmd("df", "/bin"),
++-    my_cmd(Df ++ " -lk -x squashfs " ++ Path, Port);
+++    my_cmd(Df ++ " -k" ++ Path, Port);
++ run_df(Path, {unix, posix}, Port) ->
++     my_cmd("df -k -P " ++ Path, Port);
++ run_df(Path, {unix, dragonfly}, Port) ->
++-- 
++2.34.1
++
+diff -ruN erlang-pkg-nerves/26.2.5.21/0002-erlang-libei-arch-compile.patch nerves_system_br/buildroot/package/erlang/26.2.5.21/0002-erlang-libei-arch-compile.patch
+--- erlang-pkg-nerves/26.2.5.21/0002-erlang-libei-arch-compile.patch	1970-01-01 01:00:00.000000000 +0100
++++ nerves_system_br/buildroot/package/erlang/26.2.5.21/0002-erlang-libei-arch-compile.patch	2026-12-01 23:58:31.955285815 +0000
+@@ -0,0 +1,31 @@
++From 442b23d9dd8d5d66fe70ceef31be7531ac75fa56 Mon Sep 17 00:00:00 2001
++From: Ray Chang <ray@rclabs.org>
++Date: Fri, 19 Apr 2024 00:47:58 +1000
++Subject: [PATCH] Fix for compilation errors due to libei naming conflicts.
++
++Signed-off-by: Ray Chang <ray@rclabs.org>
++---
++ lib/odbc/c_src/Makefile.in | 6 +++---
++ 1 file changed, 3 insertions(+), 3 deletions(-)
++
++diff --git a/lib/odbc/c_src/Makefile.in b/lib/odbc/c_src/Makefile.in
++index d1b26743a6..03ed314f6a 100644
++--- a/lib/odbc/c_src/Makefile.in
+++++ b/lib/odbc/c_src/Makefile.in
++@@ -80,10 +80,10 @@ ODBC_INCLUDE = @ODBC_INCLUDE@
++ # ----------------------------------------------------
++ CC =  @CC@
++ CFLAGS = $(TYPEFLAGS) @CFLAGS@ @THR_DEFS@ @DEFS@
++-EI_LDFLAGS = -L$(EI_ROOT)/obj$(TYPEMARKER)/$(TARGET)
+++EI_LDFLAGS = -L$(EI_ROOT)/obj$(TYPEMARKER)/$(TARGET) $(EI_LIB)
++ LD = @LD@
++-LDFLAGS =  $(ODBC_LIB) $(EI_LDFLAGS)
++-LIBS = @LIBS@ @THR_LIBS@ $(EI_LIB)
+++LDFLAGS =  $(EI_LDFLAGS) $(ODBC_LIB)
+++LIBS = @LIBS@ @THR_LIBS@
++ INCLUDES = -I. $(ODBC_INCLUDE) $(EI_INCLUDE)
++ TARGET_FLAGS =  @TARGET_FLAGS@
++
++--
++2.44.0
++
+diff -ruN erlang-pkg-nerves/erlang.hash nerves_system_br/buildroot/package/erlang/erlang.hash
+--- erlang-pkg-nerves/erlang.hash	2026-12-01 23:58:29.680085961 +0000
++++ nerves_system_br/buildroot/package/erlang/erlang.hash	2026-12-01 23:58:31.944485817 +0000
+@@ -13,3 +13,5 @@
+ 
+ # Hash for license file
+ sha256  809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0  LICENSE.txt
++# From https://github.com/erlang/otp/releases/download/OTP-26.2.5.21/SHA256.txt
++sha256  e1fde86f4e2874d4c136221a34753b5b785d762b910fb3fb35a23a6a7faf0a64  otp_src_26.2.5.21.tar.gz
+diff -ruN erlang-pkg-nerves/erlang.mk nerves_system_br/buildroot/package/erlang/erlang.mk
+--- erlang-pkg-nerves/erlang.mk	2026-12-01 23:58:29.698085960 +0000
++++ nerves_system_br/buildroot/package/erlang/erlang.mk	2026-12-01 23:58:31.944485817 +0000
+@@ -25,8 +25,8 @@
+ ERLANG_VERSION = 25.3.2
+ ERLANG_ERTS_VSN = 13.2.2
+ else
+-ERLANG_VERSION = 26.2.4
+-ERLANG_ERTS_VSN = 14.2.4
++ERLANG_VERSION = 26.2.5.21
++ERLANG_ERTS_VSN = 14.2.5.15
+ endif
+ endif
+ endif
