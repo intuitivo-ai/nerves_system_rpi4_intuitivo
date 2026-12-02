@@ -12,6 +12,22 @@ follows:
    releases, and Linux kernel updates. They're also made to fix bugs and add
    features to the build infrastructure.
 
+## v1.27.5
+
+This is a security fix update. It only changes Erlang/OTP.
+
+* Fixes
+  * Erlang/OTP 26.2.5.21 (erts 14.2.5.15, ssh 5.1.4.15, ssl 11.1.4.13,
+    crypto 5.4.2.4). Fixes CVE-2025-32433 in the SSH server of OTP 26.2.4
+    (`ssh-5.1.4`).
+
+* How this artifact was made
+  * It is the v1.27.4 artifact with `staging/usr/lib/erlang` replaced by
+    Erlang/OTP 26.2.5.21, built from the same Buildroot `.config` (Buildroot
+    2024.02.1, nerves_system_br 1.27.1), with `nerves_heart` 2.3.0 in
+    `erts-14.2.5.15/bin/heart`. `images/` is byte-identical to v1.27.4.
+  * The Buildroot change is in `assets/erlang-26.2.5.21.diff`.
+
 ## v1.27.0
 
 This is a major Buildroot update.
