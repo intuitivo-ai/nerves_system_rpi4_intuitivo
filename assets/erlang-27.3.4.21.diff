@@ -1,0 +1,205 @@
+diff -ruN erlang-pkg-nerves/27.3.4.21/0001-disksup-update-df-call-to-work-with-Busybox.patch nerves_system_br/buildroot/package/erlang/27.3.4.21/0001-disksup-update-df-call-to-work-with-Busybox.patch
+--- erlang-pkg-nerves/27.3.4.21/0001-disksup-update-df-call-to-work-with-Busybox.patch	1970-01-01 01:00:00.000000000 +0100
++++ nerves_system_br/buildroot/package/erlang/27.3.4.21/0001-disksup-update-df-call-to-work-with-Busybox.patch	2026-12-10 17:06:46.317581965 +0000
+@@ -0,0 +1,77 @@
++From e85fabb333c9c03bf8b69c6edf49413a57fd5e86 Mon Sep 17 00:00:00 2001
++From: Frank Hunleth <fhunleth@troodon-software.com>
++Date: Tue, 5 May 2020 21:19:01 -0400
++Subject: [PATCH] disksup: update df call to work with Busybox
++
++Busybox's df doesn't support `-x` and `-l` and this removes those
++options. Plus SquashFS filesystems are nice to view on Nerves so we
++don't want to exclude them anyway.
++---
++ lib/os_mon/src/disksup.erl | 16 ++++++++--------
++ 1 file changed, 8 insertions(+), 8 deletions(-)
++
++diff --git a/lib/os_mon/src/disksup.erl b/lib/os_mon/src/disksup.erl
++index 471b01d1b7..201bfd1289 100644
++--- a/lib/os_mon/src/disksup.erl
+++++ b/lib/os_mon/src/disksup.erl
++@@ -1,8 +1,8 @@
++ %%
++ %% %CopyrightBegin%
++-%% 
+++%%
++ %% Copyright Ericsson AB 1996-2024. All Rights Reserved.
++-%% 
+++%%
++ %% Licensed under the Apache License, Version 2.0 (the "License");
++ %% you may not use this file except in compliance with the License.
++ %% You may obtain a copy of the License at
++@@ -14,7 +14,7 @@
++ %% WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ %% See the License for the specific language governing permissions and
++ %% limitations under the License.
++-%% 
+++%%
++ %% %CopyrightEnd%
++ %%
++ -module(disksup).
++@@ -260,7 +260,7 @@ param_default(disksup_posix_only) -> false.
++ %%----------------------------------------------------------------------
++ 
++ -doc false.
++-init([]) ->  
+++init([]) ->
++     process_flag(trap_exit, true),
++     process_flag(priority, low),
++ 
++@@ -390,7 +390,7 @@ get_os(PosixOnly) ->
++ 
++ %%--Port handling functions---------------------------------------------
++ 
++-start_portprogram() -> 
+++start_portprogram() ->
++     open_port({spawn, "sh -s disksup 2>&1"}, [stream]).
++ 
++ my_cmd(Cmd0, Port) ->
++@@ -401,8 +401,8 @@ my_cmd(Cmd0, Port) ->
++     get_reply(Port, []).
++ 
++ get_reply(Port, O) ->
++-    receive 
++-        {Port, {data, N}} -> 
+++    receive
+++        {Port, {data, N}} ->
++             case newline(N, O) of
++                 {ok, Str} -> Str;
++                 {more, Acc} -> get_reply(Port, Acc)
++@@ -438,7 +438,7 @@ run_df(Path, {unix, irix}, Port) ->
++     my_cmd("/usr/sbin/df -lk " ++ Path, Port);
++ run_df(Path, {unix, linux}, Port) ->
++     Df = find_cmd("df", "/bin"),
++-    my_cmd(Df ++ " -lk -x squashfs " ++ Path, Port);
+++    my_cmd(Df ++ " -k" ++ Path, Port);
++ run_df(Path, {unix, posix}, Port) ->
++     my_cmd("df -k -P " ++ Path, Port);
++ run_df(Path, {unix, dragonfly}, Port) ->
++-- 
++2.34.1
++
+diff -ruN erlang-pkg-nerves/27.3.4.21/0002-memsup-use-available-memory-on-Linux-for-used-memory.patch nerves_system_br/buildroot/package/erlang/27.3.4.21/0002-memsup-use-available-memory-on-Linux-for-used-memory.patch
+--- erlang-pkg-nerves/27.3.4.21/0002-memsup-use-available-memory-on-Linux-for-used-memory.patch	1970-01-01 01:00:00.000000000 +0100
++++ nerves_system_br/buildroot/package/erlang/27.3.4.21/0002-memsup-use-available-memory-on-Linux-for-used-memory.patch	2026-12-10 17:06:46.346381966 +0000
+@@ -0,0 +1,79 @@
++From 3ee931e8acf916653bdc329f0543d415ccdc7326 Mon Sep 17 00:00:00 2001
++From: Frank Hunleth <fhunleth@troodon-software.com>
++Date: Sat, 5 Jul 2025 21:47:29 -0400
++Subject: [PATCH] memsup: use available memory on Linux for used memory
++ calculation
++
++This updates `get_basic_mem` to improve the used memory calculation on
++Linux since the less accurate `__SC_AVPHYS_PAGES` code started being
++used.
++
++Since Linux is quick to use available DRAM as a filesystem cache, the
++`system_memory_high_watermark` alarm was getting set even though there
++was plenty of memory.
++
++Since `memsup:get_memory_data()` returns the values checked for the
++alarm, the following shows why the alarm was incorrectly set. In it, it
++shows about 222 MB out of 254 MB in use, but if you look at the
++`available_memory`, there's more like 254 MB - 114 MB = 140 MB in use.
++
++```
++> memsup:get_memory_data().
++{254287872, 222711808, {<0.3654.0>, 3819324}}
++> memsup:get_system_memory_data().
++[{available_memory,114470912},
++ {buffered_memory,139264},
++ {cached_memory,89665536},
++ {free_memory,33357824},
++ {free_swap,0},
++ {system_total_memory,254287872},
++ {total_memory,254287872},
++ {total_swap,0}]
++```
++
++With the change, the second element from `get_memory_data()` is much
++lower since it subtracts `available_memory` and the memory threshold
++isn't exceeded.
++---
++ lib/os_mon/c_src/memsup.c | 18 +++++++++---------
++ 1 file changed, 9 insertions(+), 9 deletions(-)
++
++diff --git a/lib/os_mon/c_src/memsup.c b/lib/os_mon/c_src/memsup.c
++index 2e9f337070..1e80e4beb3 100644
++--- a/lib/os_mon/c_src/memsup.c
+++++ b/lib/os_mon/c_src/memsup.c
++@@ -493,15 +493,7 @@ get_extended_mem(memory_ext *me) {
++ 
++ static void 
++ get_basic_mem(unsigned long *tot, unsigned long *used, unsigned long *pagesize){
++-#if defined(_SC_AVPHYS_PAGES)	/* Does this exist on others than Solaris2? */
++-    unsigned long avPhys, phys, pgSz;
++-    
++-    phys = sysconf(_SC_PHYS_PAGES);
++-    avPhys = sysconf(_SC_AVPHYS_PAGES);
++-    *used = (phys - avPhys);
++-    *tot = phys;
++-    *pagesize = sysconf(_SC_PAGESIZE);
++-#elif defined(__linux__) && !defined(_SC_AVPHYS_PAGES)
+++#if defined(__linux__)
++     memory_ext me;
++     if (get_mem_procfs(&me) < 0) {
++         print_error("ProcFS read error");
++@@ -514,6 +506,14 @@ get_basic_mem(unsigned long *tot, unsigned long *used, unsigned long *pagesize){
++     } else {
++         *used = me.total - me.free;
++     }
+++#elif defined(_SC_AVPHYS_PAGES)
+++    unsigned long avPhys, phys, pgSz;
+++    
+++    phys = sysconf(_SC_PHYS_PAGES);
+++    avPhys = sysconf(_SC_AVPHYS_PAGES);
+++    *used = (phys - avPhys);
+++    *tot = phys;
+++    *pagesize = sysconf(_SC_PAGESIZE);
++ #elif defined(BSD4_4)
++     struct vmtotal vt;
++     long pgsz;
++-- 
++2.43.0
++
+diff -ruN erlang-pkg-nerves/Config.in nerves_system_br/buildroot/package/erlang/Config.in
+--- erlang-pkg-nerves/Config.in	2026-12-01 23:58:29.680085961 +0000
++++ nerves_system_br/buildroot/package/erlang/Config.in	2026-12-10 17:06:46.292381964 +0000
+@@ -82,6 +82,11 @@
+ 	bool "Erlang/OTP 26"
+ 	help
+ 	  Use the latest Erlang/OTP 26 release
++
++config BR2_PACKAGE_ERLANG_27
++	bool "Erlang/OTP 27"
++	help
++	  Use Erlang/OTP 27
+ endchoice
+ 
+ config BR2_PACKAGE_ERLANG_MEGACO
+diff -ruN erlang-pkg-nerves/erlang.hash nerves_system_br/buildroot/package/erlang/erlang.hash
+--- erlang-pkg-nerves/erlang.hash	2026-12-01 23:58:29.680085961 +0000
++++ nerves_system_br/buildroot/package/erlang/erlang.hash	2026-12-10 17:06:46.295981964 +0000
+@@ -13,3 +13,5 @@
+ 
+ # Hash for license file
+ sha256  809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0  LICENSE.txt
++# From https://github.com/erlang/otp/releases/download/OTP-27.3.4.21/SHA256.txt
++sha256  4bb23047fde3ee05acf6c3285e71aca8a601d01f970a51cc09d92b216423e989  otp_src_27.3.4.21.tar.gz
+diff -ruN erlang-pkg-nerves/erlang.mk nerves_system_br/buildroot/package/erlang/erlang.mk
+--- erlang-pkg-nerves/erlang.mk	2026-12-01 23:58:29.698085960 +0000
++++ nerves_system_br/buildroot/package/erlang/erlang.mk	2026-12-10 17:06:46.292381964 +0000
+@@ -25,8 +25,13 @@
+ ERLANG_VERSION = 25.3.2
+ ERLANG_ERTS_VSN = 13.2.2
+ else
++ifeq ($(BR2_PACKAGE_ERLANG_26),y)
+ ERLANG_VERSION = 26.2.4
+ ERLANG_ERTS_VSN = 14.2.4
++else
++ERLANG_VERSION = 27.3.4.21
++ERLANG_ERTS_VSN = 15.2.7.16
++endif
+ endif
+ endif
+ endif
