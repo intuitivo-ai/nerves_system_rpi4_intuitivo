@@ -12,6 +12,26 @@ follows:
    releases, and Linux kernel updates. They're also made to fix bugs and add
    features to the build infrastructure.
 
+## v1.27.6
+
+This update moves the system to Erlang/OTP 27. It only changes Erlang/OTP.
+
+* Breaking changes
+  * Erlang/OTP 27.3.4.21 (erts 15.2.7.16, ssh 5.2.11.16, ssl 11.2.12.16,
+    crypto 5.5.3.6). Firmware that uses this system needs Erlang/OTP 27
+    and Elixir 1.17 or newer on the build host. OTP 26 no longer gets
+    updates.
+
+* How this artifact was made
+  * It is the v1.27.4 artifact with `staging/usr/lib/erlang` replaced by
+    Erlang/OTP 27.3.4.21, built from the same Buildroot `.config` (Buildroot
+    2024.02.1, nerves_system_br 1.27.1) with `BR2_PACKAGE_ERLANG_27=y`, and
+    with `nerves_heart` v2.3.0 in `erts-15.2.7.16/bin/heart`. `images/` is
+    byte-identical to v1.27.4.
+  * The source hash and the `disksup` and `memsup` patches for 27.3.4.21
+    are the ones nerves_system_br 1.36.1 uses.
+  * The Buildroot change is in `assets/erlang-27.3.4.21.diff`.
+
 ## v1.27.5
 
 This is a security fix update. It only changes Erlang/OTP.
