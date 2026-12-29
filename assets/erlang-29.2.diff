@@ -1,0 +1,102 @@
+diff -ruN erlang-pkg-nerves/29.2/0001-disksup-update-df-call-to-work-with-Busybox.patch nerves_system_br/buildroot/package/erlang/29.2/0001-disksup-update-df-call-to-work-with-Busybox.patch
+--- erlang-pkg-nerves/29.2/0001-disksup-update-df-call-to-work-with-Busybox.patch	1970-01-01 01:00:00.000000000 +0100
++++ nerves_system_br/buildroot/package/erlang/29.2/0001-disksup-update-df-call-to-work-with-Busybox.patch	2026-12-16 03:23:50.783187818 +0000
+@@ -0,0 +1,57 @@
++From aa48235ab5f561d78894e70cd84f853f9eaa2423 Mon Sep 17 00:00:00 2001
++From: Frank Hunleth <fhunleth@troodon-software.com>
++Date: Tue, 5 May 2020 21:19:01 -0400
++Subject: [PATCH] disksup: update df call to work with Busybox
++
++Busybox's df doesn't support `-x` and `-l` and this removes those
++options. Plus SquashFS filesystems are nice to view on Nerves so we
++don't want to exclude them anyway.
++---
++ lib/os_mon/src/disksup.erl | 10 +++++-----
++ 1 file changed, 5 insertions(+), 5 deletions(-)
++
++diff --git a/lib/os_mon/src/disksup.erl b/lib/os_mon/src/disksup.erl
++index 35c9d4096e..13e3162033 100644
++--- a/lib/os_mon/src/disksup.erl
+++++ b/lib/os_mon/src/disksup.erl
++@@ -262,7 +262,7 @@ param_default(disksup_posix_only) -> false.
++ %%----------------------------------------------------------------------
++ 
++ -doc false.
++-init([]) ->  
+++init([]) ->
++     process_flag(trap_exit, true),
++     process_flag(priority, low),
++ 
++@@ -392,7 +392,7 @@ get_os(PosixOnly) ->
++ 
++ %%--Port handling functions---------------------------------------------
++ 
++-start_portprogram() -> 
+++start_portprogram() ->
++     open_port({spawn, "sh -s disksup 2>&1"}, [stream]).
++ 
++ my_cmd(Cmd0, Port) ->
++@@ -403,8 +403,8 @@ my_cmd(Cmd0, Port) ->
++     get_reply(Port, []).
++ 
++ get_reply(Port, O) ->
++-    receive 
++-        {Port, {data, N}} -> 
+++    receive
+++        {Port, {data, N}} ->
++             case newline(N, O) of
++                 {ok, Str} -> Str;
++                 {more, Acc} -> get_reply(Port, Acc)
++@@ -440,7 +440,7 @@ run_df(Path, {unix, irix}, Port) ->
++     my_cmd("/usr/sbin/df -lk " ++ Path, Port);
++ run_df(Path, {unix, linux}, Port) ->
++     Df = find_cmd("df", "/bin"),
++-    my_cmd(Df ++ " -lk -x squashfs " ++ Path, Port);
+++    my_cmd(Df ++ " -k" ++ Path, Port);
++ run_df(Path, {unix, posix}, Port) ->
++     my_cmd("df -k -P " ++ Path, Port);
++ run_df(Path, {unix, dragonfly}, Port) ->
++-- 
++2.43.0
++
+diff -ruN erlang-pkg-nerves/Config.in nerves_system_br/buildroot/package/erlang/Config.in
+--- erlang-pkg-nerves/Config.in	2026-12-01 23:58:29.680085961 +0000
++++ nerves_system_br/buildroot/package/erlang/Config.in	2026-12-16 03:23:50.744193248 +0000
+@@ -82,6 +82,11 @@
+ 	bool "Erlang/OTP 26"
+ 	help
+ 	  Use the latest Erlang/OTP 26 release
++
++config BR2_PACKAGE_ERLANG_29
++	bool "Erlang/OTP 29"
++	help
++	  Use Erlang/OTP 29
+ endchoice
+ 
+ config BR2_PACKAGE_ERLANG_MEGACO
+diff -ruN erlang-pkg-nerves/erlang.hash nerves_system_br/buildroot/package/erlang/erlang.hash
+--- erlang-pkg-nerves/erlang.hash	2026-12-01 23:58:29.680085961 +0000
++++ nerves_system_br/buildroot/package/erlang/erlang.hash	2026-12-16 03:23:50.751992162 +0000
+@@ -13,3 +13,5 @@
+ 
+ # Hash for license file
+ sha256  809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0  LICENSE.txt
++# From https://github.com/erlang/otp/releases/download/OTP-29.2/SHA256.txt
++sha256  b5d2a40c3503c0f2e930e69eb349b50cdf6a52dbcbc56c7efc8c0942dd27d0b1  otp_src_29.2.tar.gz
+diff -ruN erlang-pkg-nerves/erlang.mk nerves_system_br/buildroot/package/erlang/erlang.mk
+--- erlang-pkg-nerves/erlang.mk	2026-12-01 23:58:29.698085960 +0000
++++ nerves_system_br/buildroot/package/erlang/erlang.mk	2026-12-16 03:23:50.744193248 +0000
+@@ -25,8 +25,13 @@
+ ERLANG_VERSION = 25.3.2
+ ERLANG_ERTS_VSN = 13.2.2
+ else
++ifeq ($(BR2_PACKAGE_ERLANG_26),y)
+ ERLANG_VERSION = 26.2.4
+ ERLANG_ERTS_VSN = 14.2.4
++else
++ERLANG_VERSION = 29.2
++ERLANG_ERTS_VSN = 17.1.3
++endif
+ endif
+ endif
+ endif
